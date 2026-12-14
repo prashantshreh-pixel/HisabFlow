@@ -1,8 +1,11 @@
 using HisabFlow.Application.Abstractions.Repositories;
 using HisabFlow.Application.Common.Interfaces;
 using HisabFlow.Infrastructure.Data;
+using HisabFlow.Infrastructure.Persistence;
 using HisabFlow.Infrastructure.Repositories;
 using HisabFlow.Infrastructure.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HisabFlow.Infrastructure;
@@ -13,7 +16,17 @@ public static class DependencyInjection
     {
         services.AddMemoryCache();
         services.AddSingleton<IDbConnectionFactory, SqlDbConnectionFactory>();
+
+        services.AddDbContext<HisabFlowDbContext>((sp, options) =>
+        {
+            var configuration = sp.GetRequiredService<IConfiguration>();
+            var connectionString = configuration.GetConnectionString("DefaultConnection")
+                ?? throw new InvalidOperationException("DefaultConnection connection string is not configured.");
+            options.UseSqlServer(connectionString);
+        });
+
         services.AddScoped<ICustomerRepository, CustomerRepository>();
+        services.AddScoped<IKhataService, KhataService>();
         services.AddScoped<IProductRepository, ProductRepository>();
         services.AddScoped<IExpenseRepository, ExpenseRepository>();
         services.AddScoped<ISupplierRepository, SupplierRepository>();

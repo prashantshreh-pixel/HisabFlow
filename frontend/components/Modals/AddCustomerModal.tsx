@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { useKhata } from '@/context/KhataContext';
 import { ButtonSpinner } from '@/components/Loader';
 import { sanitizeInput } from '@/lib/utils';
-import { X, UserPlus, Phone, MapPin, ShieldCheck, Wallet, UserCheck } from 'lucide-react';
+import { X, UserPlus, Phone, MapPin, ShieldCheck, Wallet, UserCheck, Radio } from 'lucide-react';
 
 interface AddCustomerModalProps {
   isOpen: boolean;
@@ -22,6 +22,7 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [rfidTag, setRfidTag] = useState('');
   const [creditLimit, setCreditLimit] = useState('10000');
   const [initialBalance, setInitialBalance] = useState('');
   const [initialNote, setInitialNote] = useState('');
@@ -62,6 +63,7 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
         name: sanitizeInput(name, 100),
         phone: sanitizeInput(phone, 20),
         address: sanitizeInput(address, 500),
+        rfidTag: sanitizeInput(rfidTag, 64) || undefined,
         creditLimit: limitNum || 10000,
         initialBalance: balNum,
         initialNote: sanitizeInput(initialNote, 500) || undefined,
@@ -71,6 +73,7 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
       setName('');
       setPhone('');
       setAddress('');
+      setRfidTag('');
       setCreditLimit('10000');
       setInitialBalance('');
       setInitialNote('');
@@ -185,19 +188,36 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5 text-amber-400" />
-              Address / Landmark
-            </label>
-            <input
-              id="cust-address-input"
-              type="text"
-              placeholder="e.g. Near New Road Gate, Kathmandu"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50 transition-all"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-amber-400" />
+                Address / Landmark
+              </label>
+              <input
+                id="cust-address-input"
+                type="text"
+                placeholder="e.g. Near New Road Gate"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50 transition-all"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                <Radio className="w-3.5 h-3.5 text-sky-400" />
+                RFID / Loyalty Tag
+              </label>
+              <input
+                id="cust-rfid-input"
+                type="text"
+                placeholder="e.g. RFID-1042"
+                value={rfidTag}
+                onChange={(e) => setRfidTag(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500/50 transition-all"
+              />
+            </div>
           </div>
 
           {/* Opening Balance (Optional) */}

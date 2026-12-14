@@ -6,6 +6,7 @@ export const mapApiCustomerToUI = (api: ApiCustomer): Customer => ({
   name: api.name,
   phone: api.phone,
   address: api.address || '',
+  rfidTag: api.rfidTag || undefined,
   creditLimit: api.creditLimit,
   currentBalance: api.currentBalance,
   lastTransactionDate: api.updatedAt || api.createdAt,

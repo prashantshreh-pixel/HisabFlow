@@ -46,7 +46,8 @@ public class CustomerRepository : ICustomerRepository
                 current_balance AS CurrentBalance,
                 is_active AS IsActive,
                 created_at AS CreatedAt,
-                updated_at AS UpdatedAt
+                updated_at AS UpdatedAt,
+                rfid_tag AS RfidTag
             FROM customers
             WHERE is_active = 1
             ORDER BY updated_at DESC
@@ -73,7 +74,8 @@ public class CustomerRepository : ICustomerRepository
                 current_balance AS CurrentBalance,
                 is_active AS IsActive,
                 created_at AS CreatedAt,
-                updated_at AS UpdatedAt
+                updated_at AS UpdatedAt,
+                rfid_tag AS RfidTag
             FROM customers
             WHERE is_active = 1
             ORDER BY name ASC;";
@@ -95,7 +97,8 @@ public class CustomerRepository : ICustomerRepository
                 current_balance AS CurrentBalance,
                 is_active AS IsActive,
                 created_at AS CreatedAt,
-                updated_at AS UpdatedAt
+                updated_at AS UpdatedAt,
+                rfid_tag AS RfidTag
             FROM customers
             WHERE id = @Id AND is_active = 1;";
 
@@ -106,6 +109,8 @@ public class CustomerRepository : ICustomerRepository
     {
         var now = DateTime.UtcNow;
         var id = Guid.NewGuid();
+        var cleanRfidTag = string.IsNullOrWhiteSpace(request.RfidTag) ? null : request.RfidTag.Trim();
+        var initialLedgerVersion = request.InitialBalance > 0m ? 1L : 0L;
 
         using var conn = (SqlConnection)await _db.CreateConnectionAsync(cancellationToken);
         using var tx = (SqlTransaction)await conn.BeginTransactionAsync(cancellationToken);
@@ -113,8 +118,8 @@ public class CustomerRepository : ICustomerRepository
         try
         {
             const string sql = @"
-                INSERT INTO customers (id, name, phone, address, credit_limit, current_balance, is_active, created_at, updated_at)
-                VALUES (@Id, @Name, @Phone, @Address, @CreditLimit, @InitialBalance, 1, @CreatedAt, @UpdatedAt);";
+                INSERT INTO customers (id, name, phone, address, rfid_tag, credit_limit, current_balance, ledger_version, is_active, created_at, updated_at)
+                VALUES (@Id, @Name, @Phone, @Address, @RfidTag, @CreditLimit, @InitialBalance, @LedgerVersion, 1, @CreatedAt, @UpdatedAt);";
 
             await conn.ExecuteAsync(new CommandDefinition(sql, new
             {
@@ -122,28 +127,56 @@ public class CustomerRepository : ICustomerRepository
                 request.Name,
                 request.Phone,
                 request.Address,
+                RfidTag = cleanRfidTag,
                 request.CreditLimit,
                 request.InitialBalance,
+                LedgerVersion = initialLedgerVersion,
                 CreatedAt = now,
                 UpdatedAt = now
             }, tx, cancellationToken: cancellationToken));
 
             if (request.InitialBalance > 0)
             {
+                var openingEntryId = Guid.NewGuid();
+                var openingNotes = request.InitialNote ?? "Opening Credit Balance";
+
                 const string ledgerSql = @"
                     INSERT INTO customer_ledger_entries (id, customer_id, type, amount, balance_after, payment_method, particulars, transaction_date, created_at)
                     VALUES (@Id, @CustomerId, @Type, @Amount, @BalanceAfter, @PaymentMethod, @Particulars, @TransactionDate, @CreatedAt);";
 
                 await conn.ExecuteAsync(new CommandDefinition(ledgerSql, new
                 {
-                    Id = Guid.NewGuid(),
+                    Id = openingEntryId,
                     CustomerId = id,
                     Type = (int)TransactionType.Debit,
                     Amount = request.InitialBalance,
                     BalanceAfter = request.InitialBalance,
                     PaymentMethod = (int)PaymentMethod.Cash,
-                    Particulars = request.InitialNote ?? "Opening Credit Balance",
+                    Particulars = openingNotes,
                     TransactionDate = now,
+                    CreatedAt = now
+                }, tx, cancellationToken: cancellationToken));
+
+                const string khataSql = @"
+                    INSERT INTO khata_transactions (
+                        id, customer_id, entry_type, amount, signed_delta, balance_before, balance_after,
+                        ledger_sequence, payment_method, reference_number, notes, created_by, created_at
+                    )
+                    VALUES (
+                        @Id, @CustomerId, N'CreditSale', @Amount, @SignedDelta, 0.00, @BalanceAfter,
+                        1, @PaymentMethod, NULL, @Notes, @CreatedBy, @CreatedAt
+                    );";
+
+                await conn.ExecuteAsync(new CommandDefinition(khataSql, new
+                {
+                    Id = openingEntryId,
+                    CustomerId = id,
+                    Amount = request.InitialBalance,
+                    SignedDelta = request.InitialBalance,
+                    BalanceAfter = request.InitialBalance,
+                    PaymentMethod = (int)PaymentMethod.Cash,
+                    Notes = openingNotes,
+                    CreatedBy = _currentUser.Username,
                     CreatedAt = now
                 }, tx, cancellationToken: cancellationToken));
             }
@@ -154,7 +187,7 @@ public class CustomerRepository : ICustomerRepository
                 "Customer",
                 id.ToString(),
                 "CREATE",
-                JsonSerializer.Serialize(new { request.Name, request.Phone, request.CreditLimit, request.InitialBalance }),
+                JsonSerializer.Serialize(new { request.Name, request.Phone, RfidTag = cleanRfidTag, request.CreditLimit, request.InitialBalance }),
                 _currentUser.Username
             ), cancellationToken);
 
@@ -169,12 +202,17 @@ public class CustomerRepository : ICustomerRepository
                 request.InitialBalance,
                 true,
                 now,
-                now
+                now,
+                cleanRfidTag
             );
         }
         catch (SqlException ex) when (ex.Number == 2627 || ex.Number == 2601)
         {
             await tx.RollbackAsync(cancellationToken);
+            if (!string.IsNullOrEmpty(cleanRfidTag) && ex.Message.Contains("ux_customers_rfid_tag", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"RFID tag '{cleanRfidTag}' is already assigned to another customer.");
+            }
             throw new InvalidOperationException($"Phone number '{request.Phone}' is already registered to another customer.");
         }
         catch
@@ -205,7 +243,8 @@ public class CustomerRepository : ICustomerRepository
                 current_balance AS CurrentBalance,
                 is_active AS IsActive,
                 created_at AS CreatedAt,
-                updated_at AS UpdatedAt
+                updated_at AS UpdatedAt,
+                rfid_tag AS RfidTag
             FROM customers
             WHERE id = @CustomerId AND is_active = 1;
 
@@ -261,6 +300,21 @@ public class CustomerRepository : ICustomerRepository
             var now = DateTime.UtcNow;
             var txDate = request.TransactionDate ?? now;
 
+            const string updateCustomerSql = @"
+                UPDATE customers 
+                SET current_balance = @NewBalance,
+                    ledger_version = ledger_version + 1,
+                    updated_at = @UpdatedAt
+                OUTPUT INSERTED.ledger_version
+                WHERE id = @CustomerId AND is_active = 1;";
+
+            var nextSequence = await conn.ExecuteScalarAsync<long>(new CommandDefinition(updateCustomerSql, new
+            {
+                NewBalance = newBalance,
+                UpdatedAt = now,
+                request.CustomerId
+            }, tx, cancellationToken: cancellationToken));
+
             const string insertLedgerSql = @"
                 INSERT INTO customer_ledger_entries (id, customer_id, type, amount, balance_after, payment_method, particulars, bill_number, transaction_date, created_at)
                 VALUES (@Id, @CustomerId, @Type, @Amount, @BalanceAfter, @PaymentMethod, @Particulars, @BillNumber, @TransactionDate, @CreatedAt);";
@@ -279,16 +333,31 @@ public class CustomerRepository : ICustomerRepository
                 CreatedAt = now
             }, tx, cancellationToken: cancellationToken));
 
-            const string updateCustomerSql = @"
-                UPDATE customers 
-                SET current_balance = @NewBalance, updated_at = @UpdatedAt
-                WHERE id = @CustomerId AND is_active = 1;";
+            const string insertKhataSql = @"
+                INSERT INTO khata_transactions (
+                    id, customer_id, entry_type, amount, signed_delta, balance_before, balance_after,
+                    ledger_sequence, payment_method, reference_number, notes, created_by, created_at
+                )
+                VALUES (
+                    @Id, @CustomerId, @EntryType, @Amount, @SignedDelta, @BalanceBefore, @BalanceAfter,
+                    @LedgerSequence, @PaymentMethod, @ReferenceNumber, @Notes, @CreatedBy, @CreatedAt
+                );";
 
-            await conn.ExecuteAsync(new CommandDefinition(updateCustomerSql, new
+            await conn.ExecuteAsync(new CommandDefinition(insertKhataSql, new
             {
-                NewBalance = newBalance,
-                UpdatedAt = now,
-                request.CustomerId
+                Id = entryId,
+                request.CustomerId,
+                EntryType = request.Type == TransactionType.Debit ? nameof(KhataEntryType.CreditSale) : nameof(KhataEntryType.PaymentReceived),
+                request.Amount,
+                SignedDelta = delta,
+                BalanceBefore = currentBalance,
+                BalanceAfter = newBalance,
+                LedgerSequence = nextSequence,
+                PaymentMethod = (int)request.PaymentMethod,
+                ReferenceNumber = request.BillNumber,
+                Notes = request.Particulars,
+                CreatedBy = _currentUser.Username,
+                CreatedAt = now
             }, tx, cancellationToken: cancellationToken));
 
             await tx.CommitAsync(cancellationToken);
@@ -347,12 +416,15 @@ public class CustomerRepository : ICustomerRepository
         DateTime? expectedUpdatedAt = null,
         CancellationToken cancellationToken = default)
     {
+        var cleanRfidTag = string.IsNullOrWhiteSpace(request.RfidTag) ? null : request.RfidTag.Trim();
+
         using var conn = await _db.CreateConnectionAsync(cancellationToken);
         const string sql = @"
             UPDATE customers
             SET name = @Name,
                 phone = @Phone,
                 address = @Address,
+                rfid_tag = @RfidTag,
                 credit_limit = @CreditLimit,
                 updated_at = @UpdatedAt
             WHERE id = @Id 
@@ -365,6 +437,7 @@ public class CustomerRepository : ICustomerRepository
             request.Name,
             request.Phone,
             request.Address,
+            RfidTag = cleanRfidTag,
             request.CreditLimit,
             ExpectedUpdatedAt = expectedUpdatedAt,
             UpdatedAt = DateTime.UtcNow
@@ -376,7 +449,7 @@ public class CustomerRepository : ICustomerRepository
                 "Customer",
                 id.ToString(),
                 "UPDATE",
-                JsonSerializer.Serialize(new { request.Name, request.Phone, request.CreditLimit }),
+                JsonSerializer.Serialize(new { request.Name, request.Phone, RfidTag = cleanRfidTag, request.CreditLimit }),
                 _currentUser.Username
             ), cancellationToken);
 
@@ -392,6 +465,7 @@ public class CustomerRepository : ICustomerRepository
         const string sql = @"
             UPDATE customers 
             SET is_active = 0, 
+                rfid_tag = NULL,
                 phone = CASE 
                     WHEN CHARINDEX('_del_', phone) = 0 THEN CONCAT(phone, '_del_', LEFT(CAST(id AS NVARCHAR(36)), 8))
                     ELSE phone

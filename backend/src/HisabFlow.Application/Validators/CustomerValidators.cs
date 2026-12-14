@@ -28,6 +28,10 @@ public class CreateCustomerRequestValidator : AbstractValidator<CreateCustomerRe
         RuleFor(x => x.InitialNote)
             .MaximumLength(500).WithMessage("Initial note cannot exceed 500 characters.")
             .When(x => !string.IsNullOrEmpty(x.InitialNote));
+
+        RuleFor(x => x.RfidTag)
+            .MaximumLength(64).WithMessage("RFID tag cannot exceed 64 characters.")
+            .When(x => !string.IsNullOrEmpty(x.RfidTag));
     }
 }
 

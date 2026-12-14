@@ -411,6 +411,45 @@ public class SqlDbConnectionFactory : IDbConnectionFactory
                         );
                         CREATE UNIQUE INDEX ux_payment_sessions_prn ON payment_sessions(prn);
                         CREATE INDEX idx_payment_sessions_status_expiry ON payment_sessions(status, expires_at);
+                    END"),
+
+                ("009_AddKhataTransactionsAndRfidTag", @"
+                    IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID(N'customers') AND name = N'rfid_tag')
+                    BEGIN
+                        ALTER TABLE customers ADD rfid_tag NVARCHAR(64) NULL;
+                    END
+
+                    IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID(N'customers') AND name = N'ledger_version')
+                    BEGIN
+                        ALTER TABLE customers ADD ledger_version BIGINT NOT NULL CONSTRAINT df_customers_ledger_version DEFAULT (0);
+                    END
+
+                    IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = N'ux_customers_rfid_tag')
+                        CREATE UNIQUE INDEX ux_customers_rfid_tag ON customers(rfid_tag) WHERE rfid_tag IS NOT NULL;
+
+                    IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = N'idx_customers_active_balance')
+                        CREATE INDEX idx_customers_active_balance ON customers(is_active, current_balance DESC);
+
+                    IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = N'khata_transactions')
+                    BEGIN
+                        CREATE TABLE khata_transactions (
+                            id UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
+                            customer_id UNIQUEIDENTIFIER NOT NULL REFERENCES customers(id),
+                            entry_type NVARCHAR(32) NOT NULL,
+                            amount DECIMAL(12, 2) NOT NULL,
+                            signed_delta DECIMAL(12, 2) NOT NULL,
+                            balance_before DECIMAL(12, 2) NOT NULL,
+                            balance_after DECIMAL(12, 2) NOT NULL,
+                            ledger_sequence BIGINT NOT NULL,
+                            payment_method INT NOT NULL DEFAULT 1,
+                            reference_number NVARCHAR(50) NULL,
+                            notes NVARCHAR(500) NULL,
+                            created_by NVARCHAR(100) NOT NULL DEFAULT N'system',
+                            created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+                        );
+                        CREATE UNIQUE INDEX ux_khata_transactions_customer_sequence ON khata_transactions(customer_id, ledger_sequence);
+                        CREATE INDEX idx_khata_transactions_customer_created ON khata_transactions(customer_id, created_at DESC);
+                        CREATE INDEX idx_khata_transactions_entry_type ON khata_transactions(entry_type);
                     END")
             };
 

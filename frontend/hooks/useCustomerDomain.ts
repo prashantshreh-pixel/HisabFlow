@@ -38,11 +38,12 @@ export function useCustomerDomain({ showToast, onMutationSuccess }: UseCustomerD
   }, []);
 
   const addCustomer = useCallback(
-    async (data: { name: string; phone: string; address?: string; creditLimit: number; initialBalance?: number; initialNote?: string }) => {
+    async (data: { name: string; phone: string; address?: string; rfidTag?: string; creditLimit: number; initialBalance?: number; initialNote?: string }) => {
       const created = await customersApi.create({
         name: data.name,
         phone: data.phone,
         address: data.address || null,
+        rfidTag: data.rfidTag || null,
         creditLimit: data.creditLimit,
         initialBalance: data.initialBalance || 0,
         initialNote: data.initialNote || null,
