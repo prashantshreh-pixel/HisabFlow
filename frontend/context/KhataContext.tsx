@@ -50,7 +50,7 @@ interface KhataContextType {
   t: (key: keyof typeof TRANSLATIONS['en']) => string;
 
   // Customer operations
-  addCustomer: (data: { name: string; phone: string; address?: string; creditLimit: number; initialBalance?: number; initialNote?: string }) => Promise<Customer>;
+  addCustomer: (data: { name: string; phone: string; address?: string; rfidTag?: string; creditLimit: number; initialBalance?: number; initialNote?: string }) => Promise<Customer>;
   updateCustomer: (id: string, updates: Partial<Customer>) => Promise<void>;
   deleteCustomer: (id: string) => Promise<void>;
   getCustomerById: (id: string) => Customer | undefined;

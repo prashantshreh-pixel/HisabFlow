@@ -14,11 +14,14 @@ export type ExpenseCategory =
   | 'Maintenance & Repairs'
   | 'General Operational';
 
+export * from './khata';
+
 export interface Customer {
   id: string;
   name: string;
   phone: string;
   address?: string;
+  rfidTag?: string;
   currentBalance: number; // positive = owes shop (Udhaar)
   creditLimit: number;
   lastTransactionDate: string;

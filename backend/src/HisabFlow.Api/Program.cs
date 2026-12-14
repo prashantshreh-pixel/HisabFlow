@@ -125,7 +125,9 @@ builder.Services.AddCors(options =>
                   "X-User-Role",
                   "X-User-Name",
                   "X-User-Id",
-                  "X-Signature");
+                  "X-Signature",
+                  "Idempotency-Key",
+                  "X-Idempotency-Key");
     });
 });
 

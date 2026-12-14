@@ -241,6 +241,8 @@ public class SaleRepository : ISaleRepository
             {
                 decimal currentBalance = customerRecord.Value.CurrentBalance;
                 decimal newBalance = currentBalance + request.CreditPaid;
+                var ledgerEntryId = Guid.NewGuid();
+                var creditParticulars = $"POS Credit Purchase - Bill #{invoiceNumber}";
 
                 const string insertLedgerSql = @"
                     INSERT INTO customer_ledger_entries (
@@ -254,12 +256,12 @@ public class SaleRepository : ISaleRepository
 
                 await conn.ExecuteAsync(new CommandDefinition(insertLedgerSql, new
                 {
-                    Id = Guid.NewGuid(),
+                    Id = ledgerEntryId,
                     CustomerId = request.CustomerId.Value,
                     Amount = request.CreditPaid,
                     BalanceAfter = newBalance,
                     PaymentMethod = request.PaymentMethod,
-                    Particulars = $"POS Credit Purchase - Bill #{invoiceNumber}",
+                    Particulars = creditParticulars,
                     BillNumber = invoiceNumber,
                     TransactionDate = saleDate,
                     CreatedAt = now
@@ -268,14 +270,42 @@ public class SaleRepository : ISaleRepository
                 const string updateCustSql = @"
                     UPDATE customers
                     SET current_balance = @NewBalance,
+                        ledger_version = ledger_version + 1,
                         updated_at = @UpdatedAt
+                    OUTPUT INSERTED.ledger_version
                     WHERE id = @CustomerId;";
 
-                await conn.ExecuteAsync(new CommandDefinition(updateCustSql, new
+                var nextSequence = await conn.ExecuteScalarAsync<long>(new CommandDefinition(updateCustSql, new
                 {
                     NewBalance = newBalance,
                     UpdatedAt = now,
                     CustomerId = request.CustomerId.Value
+                }, tx, cancellationToken: cancellationToken));
+
+                const string insertKhataTxSql = @"
+                    INSERT INTO khata_transactions (
+                        id, customer_id, entry_type, amount, signed_delta, balance_before, balance_after,
+                        ledger_sequence, payment_method, reference_number, notes, created_by, created_at
+                    )
+                    VALUES (
+                        @Id, @CustomerId, N'CreditSale', @Amount, @SignedDelta, @BalanceBefore, @BalanceAfter,
+                        @LedgerSequence, @PaymentMethod, @ReferenceNumber, @Notes, @CreatedBy, @CreatedAt
+                    );";
+
+                await conn.ExecuteAsync(new CommandDefinition(insertKhataTxSql, new
+                {
+                    Id = ledgerEntryId,
+                    CustomerId = request.CustomerId.Value,
+                    Amount = request.CreditPaid,
+                    SignedDelta = request.CreditPaid,
+                    BalanceBefore = currentBalance,
+                    BalanceAfter = newBalance,
+                    LedgerSequence = nextSequence,
+                    PaymentMethod = request.PaymentMethod,
+                    ReferenceNumber = invoiceNumber,
+                    Notes = creditParticulars,
+                    CreatedBy = _currentUser.Username,
+                    CreatedAt = now
                 }, tx, cancellationToken: cancellationToken));
             }
 
@@ -814,8 +844,17 @@ public class SaleRepository : ISaleRepository
                 var currentBalance = await conn.ExecuteScalarAsync<decimal>(new CommandDefinition(getCustSql, new { CustomerId = lockedSale.CustomerId.Value }, tx, cancellationToken: cancellationToken));
                 var newBalance = Math.Max(0, currentBalance - lockedSale.CreditPaid);
 
-                const string updateCustSql = "UPDATE customers SET current_balance = @NewBalance, updated_at = @Now WHERE id = @CustomerId;";
-                await conn.ExecuteAsync(new CommandDefinition(updateCustSql, new { NewBalance = newBalance, Now = now, CustomerId = lockedSale.CustomerId.Value }, tx, cancellationToken: cancellationToken));
+                const string updateCustSql = @"
+                    UPDATE customers
+                    SET current_balance = @NewBalance,
+                        ledger_version = ledger_version + 1,
+                        updated_at = @Now
+                    OUTPUT INSERTED.ledger_version
+                    WHERE id = @CustomerId;";
+                var nextSequence = await conn.ExecuteScalarAsync<long>(new CommandDefinition(updateCustSql, new { NewBalance = newBalance, Now = now, CustomerId = lockedSale.CustomerId.Value }, tx, cancellationToken: cancellationToken));
+
+                var refundEntryId = Guid.NewGuid();
+                var refundNotes = $"Refund Adjustment - {lockedSale.InvoiceNumber}";
 
                 const string ledgerSql = @"
                     INSERT INTO customer_ledger_entries (id, customer_id, type, amount, balance_after, payment_method, particulars, bill_number, transaction_date, created_at)
@@ -823,13 +862,39 @@ public class SaleRepository : ISaleRepository
 
                 await conn.ExecuteAsync(new CommandDefinition(ledgerSql, new
                 {
-                    Id = Guid.NewGuid(),
+                    Id = refundEntryId,
                     CustomerId = lockedSale.CustomerId.Value,
                     Amount = lockedSale.CreditPaid,
                     BalanceAfter = newBalance,
-                    Particulars = $"Refund Adjustment - {lockedSale.InvoiceNumber}",
+                    Particulars = refundNotes,
                     BillNumber = lockedSale.InvoiceNumber,
                     TransactionDate = now,
+                    CreatedAt = now
+                }, tx, cancellationToken: cancellationToken));
+
+                const string khataRefundSql = @"
+                    INSERT INTO khata_transactions (
+                        id, customer_id, entry_type, amount, signed_delta, balance_before, balance_after,
+                        ledger_sequence, payment_method, reference_number, notes, created_by, created_at
+                    )
+                    VALUES (
+                        @Id, @CustomerId, N'Adjustment', @Amount, @SignedDelta, @BalanceBefore, @BalanceAfter,
+                        @LedgerSequence, 4, @ReferenceNumber, @Notes, @CreatedBy, @CreatedAt
+                    );";
+
+                var refundDelta = newBalance - currentBalance;
+                await conn.ExecuteAsync(new CommandDefinition(khataRefundSql, new
+                {
+                    Id = refundEntryId,
+                    CustomerId = lockedSale.CustomerId.Value,
+                    Amount = refundDelta,
+                    SignedDelta = refundDelta,
+                    BalanceBefore = currentBalance,
+                    BalanceAfter = newBalance,
+                    LedgerSequence = nextSequence,
+                    ReferenceNumber = lockedSale.InvoiceNumber,
+                    Notes = refundNotes,
+                    CreatedBy = _currentUser.Username,
                     CreatedAt = now
                 }, tx, cancellationToken: cancellationToken));
             }

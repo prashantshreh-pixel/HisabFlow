@@ -1,4 +1,21 @@
-import type { Expense, ExpenseSummary, ProfitLossReport, Sale, CreateSaleRequest, SalesSummary } from '@/types';
+import type {
+  Expense,
+  ExpenseSummary,
+  ProfitLossReport,
+  Sale,
+  CreateSaleRequest,
+  SalesSummary,
+  CreateKhataEntryRequest,
+  SettleKhataPaymentRequest,
+  CustomerLedgerSummaryDto,
+  KhataTransactionDto,
+  KhataSettlementReceiptDto,
+  KhataOverviewResponseDto,
+  PagedResultDto,
+  KhataEntryType,
+  KhataFilterMode,
+  KhataSortMode,
+} from '@/types';
 import type { AuthUser } from '@/types/auth';
 import { getCurrentUser } from '@/lib/auth';
 
@@ -142,6 +159,7 @@ export interface ApiCustomer {
   name: string;
   phone: string;
   address: string | null;
+  rfidTag?: string | null;
   creditLimit: number;
   currentBalance: number;
   isActive: boolean;
@@ -173,6 +191,7 @@ export interface CreateCustomerPayload {
   name: string;
   phone: string;
   address?: string | null;
+  rfidTag?: string | null;
   creditLimit: number;
   initialBalance?: number;
   initialNote?: string | null;
@@ -223,6 +242,63 @@ export const customersApi = {
   delete: (id: string) =>
     apiFetch<void>(`/api/v1/customers/${id}`, {
       method: 'DELETE',
+    }),
+};
+
+// ---------- Digital Khata & Settlement API ----------
+
+export interface GetKhataCustomersParams {
+  search?: string;
+  filter?: KhataFilterMode;
+  sortBy?: KhataSortMode;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface GetKhataTransactionsParams {
+  page?: number;
+  pageSize?: number;
+  entryType?: KhataEntryType | 'ALL';
+}
+
+export const khataApi = {
+  getCustomersOverview: (params?: GetKhataCustomersParams) => {
+    const query = new URLSearchParams();
+    if (params?.search && params.search.trim()) query.set('search', params.search.trim());
+    if (params?.filter) query.set('filter', params.filter);
+    if (params?.sortBy) query.set('sortBy', params.sortBy);
+    if (params?.page) query.set('page', String(params.page));
+    if (params?.pageSize) query.set('pageSize', String(params.pageSize));
+    const qs = query.toString();
+    return apiFetch<KhataOverviewResponseDto>(`/api/khata/customers${qs ? `?${qs}` : ''}`);
+  },
+
+  getCustomerSummary: (customerId: string) =>
+    apiFetch<CustomerLedgerSummaryDto>(`/api/khata/customers/${customerId}/summary`),
+
+  getCustomerTransactions: (customerId: string, params?: GetKhataTransactionsParams) => {
+    const query = new URLSearchParams();
+    if (params?.page) query.set('page', String(params.page));
+    if (params?.pageSize) query.set('pageSize', String(params.pageSize));
+    if (params?.entryType && params.entryType !== 'ALL') query.set('entryType', params.entryType);
+    const qs = query.toString();
+    return apiFetch<PagedResultDto<KhataTransactionDto>>(
+      `/api/khata/customers/${customerId}/transactions${qs ? `?${qs}` : ''}`
+    );
+  },
+
+  createEntry: (data: CreateKhataEntryRequest) =>
+    apiFetch<KhataTransactionDto>('/api/khata/entries', {
+      method: 'POST',
+      body: JSON.stringify(data),
+      idempotencyKey: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined,
+    }),
+
+  settlePayment: (data: SettleKhataPaymentRequest) =>
+    apiFetch<KhataSettlementReceiptDto>('/api/khata/settle', {
+      method: 'POST',
+      body: JSON.stringify(data),
+      idempotencyKey: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined,
     }),
 };
 

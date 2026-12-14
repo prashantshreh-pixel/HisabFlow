@@ -1,11 +1,11 @@
 'use client';
 
 import React from 'react';
-import { useKhata } from '@/context/KhataContext';
+import { useToast } from '@/context/ToastContext';
 import { CheckCircle2, AlertTriangle, AlertCircle, Info, X } from 'lucide-react';
 
 export const ToastContainer: React.FC = () => {
-  const { toasts, dismissToast } = useKhata();
+  const { toasts, dismissToast } = useToast();
 
   if (toasts.length === 0) return null;
 

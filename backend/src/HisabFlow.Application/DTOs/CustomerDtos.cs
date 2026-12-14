@@ -11,7 +11,8 @@ public record CustomerDto(
     decimal CurrentBalance,
     bool IsActive,
     DateTime CreatedAt,
-    DateTime UpdatedAt
+    DateTime UpdatedAt,
+    string? RfidTag = null
 );
 
 public record CustomerLedgerEntryDto(
@@ -40,7 +41,8 @@ public record CreateCustomerRequest(
     string? Address,
     decimal CreditLimit,
     decimal InitialBalance = 0m,
-    string? InitialNote = null
+    string? InitialNote = null,
+    string? RfidTag = null
 );
 
 public record RecordTransactionRequest(
