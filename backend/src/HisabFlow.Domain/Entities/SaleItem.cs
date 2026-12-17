@@ -10,6 +10,7 @@ public class SaleItem
     public decimal UnitPrice { get; set; }
     public decimal CostPrice { get; set; }
     public decimal Quantity { get; set; } = 1.0m;
+    public decimal DiscountAmount { get; set; }
     public decimal Subtotal { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

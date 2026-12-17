@@ -1,4 +1,4 @@
-﻿using HisabFlow.Domain.Common;
+using HisabFlow.Domain.Common;
 
 namespace HisabFlow.Domain.Entities;
 
@@ -19,6 +19,8 @@ public class Sale : BaseEntity
     public decimal DigitalPaid { get; set; }
     public decimal CreditPaid { get; set; }
     public string? Notes { get; set; }
+    public bool IsRefunded { get; set; }
+    public DateTime? RefundedAt { get; set; }
     public DateTime SaleDate { get; set; } = DateTime.UtcNow;
     public List<SaleItem> Items { get; set; } = new();
 }

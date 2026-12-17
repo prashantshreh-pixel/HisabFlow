@@ -450,6 +450,17 @@ public class SqlDbConnectionFactory : IDbConnectionFactory
                         CREATE UNIQUE INDEX ux_khata_transactions_customer_sequence ON khata_transactions(customer_id, ledger_sequence);
                         CREATE INDEX idx_khata_transactions_customer_created ON khata_transactions(customer_id, created_at DESC);
                         CREATE INDEX idx_khata_transactions_entry_type ON khata_transactions(entry_type);
+                    END"),
+
+                ("010_AddFastPosBarcodeIndexesAndItemDiscount", @"
+                    IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID(N'sale_items') AND name = N'discount_amount')
+                    BEGIN
+                        ALTER TABLE sale_items ADD discount_amount DECIMAL(12, 2) NOT NULL CONSTRAINT df_sale_items_discount_amount DEFAULT (0.00);
+                    END
+
+                    IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = N'idx_products_barcode_active')
+                    BEGIN
+                        CREATE INDEX idx_products_barcode_active ON products(barcode, is_active) INCLUDE (id, name, category, unit, selling_price, stock_quantity, min_stock_alert, brand, image_url) WHERE barcode IS NOT NULL;
                     END")
             };
 

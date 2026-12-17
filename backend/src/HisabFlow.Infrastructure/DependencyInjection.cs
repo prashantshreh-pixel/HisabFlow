@@ -27,6 +27,7 @@ public static class DependencyInjection
 
         services.AddScoped<ICustomerRepository, CustomerRepository>();
         services.AddScoped<IKhataService, KhataService>();
+        services.AddScoped<IPosCheckoutService, PosCheckoutService>();
         services.AddScoped<IProductRepository, ProductRepository>();
         services.AddScoped<IExpenseRepository, ExpenseRepository>();
         services.AddScoped<ISupplierRepository, SupplierRepository>();

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useKhata } from '@/context/KhataContext';
 import {
   Languages,
@@ -106,7 +107,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            {currentTab !== 'POS' && (
+            {currentTab !== 'POS' ? (
               <button
                 type="button"
                 onClick={() => onTabChange('POS')}
@@ -115,6 +116,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <ScanBarcode className="w-3.5 h-3.5" />
                 <span>{t('pos')}</span>
               </button>
+            ) : (
+              <Link
+                href="/pos"
+                className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-bold rounded-xl transition-colors"
+              >
+                <ScanBarcode className="w-3.5 h-3.5" />
+                <span>Fast /pos</span>
+              </Link>
             )}
 
             {/* Calendar Toggle */}

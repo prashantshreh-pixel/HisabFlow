@@ -15,6 +15,10 @@ import type {
   KhataEntryType,
   KhataFilterMode,
   KhataSortMode,
+  PosCheckoutRequest,
+  PosInvoiceDto,
+  PosProductLookupDto,
+  QuickCreatePosProductRequest,
 } from '@/types';
 import type { AuthUser } from '@/types/auth';
 import { getCurrentUser } from '@/lib/auth';
@@ -588,4 +592,75 @@ export const paymentsApi = {
     apiFetch<void>(`/api/v1/payments/sessions/${id}/cancel`, { method: 'POST' }),
   simulate: (id: string) =>
     apiFetch<ApiPaymentSession>(`/api/v1/payments/sessions/${id}/simulate`, { method: 'POST' }),
+};
+
+// ---------- Fast Barcode POS Checkout & Stock Deduction API ----------
+
+export const posApi = {
+  /**
+   * Indexed sub-50ms local barcode lookup.
+   * Returns PosProductLookupDto on match, or null when 404 (unknown barcode).
+   */
+  getProductByBarcode: async (barcode: string): Promise<PosProductLookupDto | null> => {
+    const clean = barcode.trim();
+    if (!clean) return null;
+
+    const apiBase = getApiBase();
+    const path = `/api/products/by-barcode/${encodeURIComponent(clean)}`;
+    const url = apiBase ? `${apiBase}${path}` : path;
+
+    const currentUser = getCurrentUser();
+    const token = currentUser?.token || `hisabflow_dev_token_${(currentUser?.role || 'admin').toLowerCase()}`;
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'XMLHttpRequest',
+      Authorization: `Bearer ${token}`,
+      'X-User-Id': currentUser?.id || 'usr_admin',
+      'X-User-Name': currentUser?.username || 'admin',
+      'X-User-Role': currentUser?.role || 'ADMIN',
+    };
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 6000);
+    let res: Response;
+    try {
+      res = await fetch(url, { signal: controller.signal, headers });
+    } catch {
+      throw new Error(
+        `Cannot connect to HisabFlow API server. Make sure ASP.NET Core backend is running at ${apiBase || 'http://localhost:5200'}.`
+      );
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    if (res.status === 404) {
+      return null;
+    }
+
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error(body?.detail || body?.message || `Barcode lookup failed (${res.status})`);
+    }
+
+    return res.json();
+  },
+
+  quickCreateProduct: (data: QuickCreatePosProductRequest) =>
+    apiFetch<PosProductLookupDto>('/api/pos/products', {
+      method: 'POST',
+      body: JSON.stringify(data),
+      idempotencyKey: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined,
+    }),
+
+  checkout: (data: PosCheckoutRequest) =>
+    apiFetch<PosInvoiceDto>('/api/pos/checkout', {
+      method: 'POST',
+      body: JSON.stringify(data),
+      idempotencyKey: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined,
+    }),
+
+  getInvoiceById: (id: string) =>
+    apiFetch<PosInvoiceDto>(`/api/pos/invoices/${id}`),
+
+  getRecentInvoices: (count = 25) =>
+    apiFetch<PosInvoiceDto[]>(`/api/pos/invoices/recent?count=${count}`),
 };
