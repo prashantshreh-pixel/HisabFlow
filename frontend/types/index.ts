@@ -15,6 +15,7 @@ export type ExpenseCategory =
   | 'General Operational';
 
 export * from './khata';
+export * from './pos';
 
 export interface Customer {
   id: string;
